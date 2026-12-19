@@ -44,7 +44,13 @@ jobs:
             settings+=("MARKETING_VERSION=${RELEASE_TAG#v}")
           fi
           scripts/build.sh RELEASE "${settings[@]}"
-          lipo .build/Build/Products/Release/HandsOff.app/Contents/MacOS/HandsOff -verify_arch arm64 x86_64
+      - name: Check app runs on Apple Silicon and Intel
+        run: |
+          archs="$(lipo -archs .build/Build/Products/Release/HandsOff.app/Contents/MacOS/HandsOff)"
+          echo "Architectures: $archs"
+          for arch in arm64 x86_64; do
+            [[ " $archs " == *" $arch "* ]] || { echo "Missing $arch" >&2; exit 1; }
+          done
       - name: Import signing certificate
         if: env.SIGNING_ENABLED == 'true'
         env:
