@@ -10,8 +10,15 @@ shift
 
 config_upper="$(printf '%s' "$config" | tr '[:lower:]' '[:upper:]')"
 case "$config_upper" in
-  DEBUG) configuration="Debug" ;;
-  RELEASE) configuration="Release" ;;
+  DEBUG)
+    configuration="Debug"
+    destination="platform=macOS"
+    ;;
+  RELEASE)
+    configuration="Release"
+    # A generic destination builds for both Apple Silicon and Intel.
+    destination="generic/platform=macOS"
+    ;;
   *)
     echo "Invalid configuration: $config. Use DEBUG or RELEASE." >&2
     exit 1
@@ -22,7 +29,7 @@ xcodebuild \
   -project HandsOff.xcodeproj \
   -scheme HandsOff \
   -configuration "$configuration" \
-  -destination 'platform=macOS' \
+  -destination "$destination" \
   -derivedDataPath .build \
   "$@" \
   build

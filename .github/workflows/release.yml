@@ -44,6 +44,7 @@ jobs:
             settings+=("MARKETING_VERSION=${RELEASE_TAG#v}")
           fi
           scripts/build.sh RELEASE "${settings[@]}"
+          lipo .build/Build/Products/Release/HandsOff.app/Contents/MacOS/HandsOff -verify_arch arm64 x86_64
       - name: Import signing certificate
         if: env.SIGNING_ENABLED == 'true'
         env:
