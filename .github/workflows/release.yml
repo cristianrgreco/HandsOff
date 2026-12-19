@@ -11,6 +11,9 @@ permissions:
 jobs:
   build:
     runs-on: macos-26
+    env:
+      # Builds are signed and notarized only when the secrets listed in the README are set.
+      SIGNING_ENABLED: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -33,18 +36,66 @@ jobs:
       - name: Generate project
         run: scripts/gen_project.sh
       - name: Build app (Release)
-        run: scripts/build.sh RELEASE
-      - name: Package artifacts
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          APP_PATH=".build/Build/Products/Release/HandsOff.app"
-          if [ ! -d "$APP_PATH" ]; then
-            echo "App not found at $APP_PATH" >&2
-            exit 1
+          settings=("CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER")
+          if [ -n "$RELEASE_TAG" ]; then
+            settings+=("MARKETING_VERSION=${RELEASE_TAG#v}")
           fi
-          rm -rf dist
-          mkdir -p dist
-          cp -R "$APP_PATH" dist/HandsOff.app
-          hdiutil create -volname "HandsOff" -srcfolder dist -ov -format UDZO dist/HandsOff.dmg
+          scripts/build.sh RELEASE "${settings[@]}"
+      - name: Check app runs on Apple Silicon and Intel
+        run: |
+          archs="$(lipo -archs .build/Build/Products/Release/HandsOff.app/Contents/MacOS/HandsOff)"
+          echo "Architectures: $archs"
+          for arch in arm64 x86_64; do
+            [[ " $archs " == *" $arch "* ]] || { echo "Missing $arch" >&2; exit 1; }
+          done
+      - name: Import signing certificate
+        if: env.SIGNING_ENABLED == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          certificate="$RUNNER_TEMP/certificate.p12"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$certificate"
+      - name: Sign app
+        if: env.SIGNING_ENABLED == 'true'
+        run: |
+          app=".build/Build/Products/Release/HandsOff.app"
+          codesign --force --options runtime --timestamp \
+            --entitlements HandsOff/Supporting/HandsOff.entitlements \
+            --sign "Developer ID Application" "$app"
+          codesign --verify --strict --verbose=2 "$app"
+      - name: Package DMG
+        run: |
+          app=".build/Build/Products/Release/HandsOff.app"
+          staging="$RUNNER_TEMP/dmg"
+          rm -rf dist "$staging"
+          mkdir -p dist "$staging"
+          ditto "$app" "$staging/HandsOff.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname "HandsOff" -srcfolder "$staging" -ov -format UDZO dist/HandsOff.dmg
+      - name: Notarize DMG
+        if: env.SIGNING_ENABLED == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          codesign --timestamp --sign "Developer ID Application" dist/HandsOff.dmg
+          xcrun notarytool submit dist/HandsOff.dmg --wait \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          xcrun stapler staple dist/HandsOff.dmg
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
