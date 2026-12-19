@@ -105,6 +105,7 @@ struct AppStateDependencies {
     var cameraStallAlertPresenter: CameraStallAlertPresenter
 
     static func live() -> AppStateDependencies {
+        LegacyDefaultsMigration.run()
         let settings = SettingsStore()
         let stats = StatsStore()
         let cameraStore = CameraStore()

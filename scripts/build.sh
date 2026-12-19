@@ -3,9 +3,10 @@ set -euo pipefail
 
 config="${1:-}"
 if [[ -z "$config" ]]; then
-  echo "Usage: $(basename "$0") DEBUG|RELEASE" >&2
+  echo "Usage: $(basename "$0") DEBUG|RELEASE [BUILD_SETTING=value ...]" >&2
   exit 1
 fi
+shift
 
 config_upper="$(printf '%s' "$config" | tr '[:lower:]' '[:upper:]')"
 case "$config_upper" in
@@ -23,4 +24,5 @@ xcodebuild \
   -configuration "$configuration" \
   -destination 'platform=macOS' \
   -derivedDataPath .build \
+  "$@" \
   build
